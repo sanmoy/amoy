@@ -1,10 +1,11 @@
-"""Bengali dictionary order for song titles.
+"""Bengali dictionary order for song and poem titles.
 
 This is the বর্ণমালা order used by a dictionary such as Samsad, not Unicode
-code-point order. ``bn_key`` is the sort key. A new song goes into
-``src/songs/index.html`` at the place this key gives. Then
-``python3 tools/preshape.py --site`` rebuilds the served list and the
-Previous and Next bars.
+code-point order. ``bn_key`` is the sort key for a Bengali title. ``list_key``
+puts every Bengali title first, then any English title in case-insensitive
+A–Z order. A new song or poem goes into its ``src/`` index at the place this
+key gives. Then ``python3 tools/preshape.py --site`` rebuilds the served list
+and the Previous and Next bars.
 
 Alphabet: the vowels অ আ ই ঈ উ ঊ ঋ এ ঐ ও ঔ, then the consonants ক খ গ ঘ ঙ
 চ ছ জ ঝ ঞ ট ঠ ড ড় ঢ ঢ় ণ ত ৎ থ দ ধ ন প ফ ব ভ ম য য় র ল শ ষ স হ. ড়, ঢ়,
@@ -27,7 +28,8 @@ Spaces and punctuation are not letters, so they are skipped, including a
 leading quotation mark and a space between words. জীবনমরণ comes before
 জীবন যখন because ম comes before য.
 
-Run ``python3 tools/bn_sort.py`` to check that the song list is in this order.
+Run ``python3 tools/bn_sort.py`` to check that the song list and the poem
+list are in this order.
 """
 
 import pathlib
@@ -140,10 +142,22 @@ def _item_title(item):
     return match.group(1) if match else item
 
 
+def _is_bengali(text):
+    text = normalize(text)
+    return any("\u0980" <= ch <= "\u09ff" for ch in text)
+
+
+def list_key(text):
+    """Bengali dictionary order first, then English case-insensitive A–Z."""
+    if _is_bengali(text):
+        return (0, bn_key(text), text)
+    return (1, text.casefold(), text)
+
+
 def songs_in_order(index_html):
-    """The ``<li>`` entries of a song index, in dictionary order."""
+    """The ``<li>`` entries of an index, Bengali first, then English."""
     items = _song_items(index_html)
-    return sorted(items, key=lambda item: (bn_key(_item_title(item)), _item_title(item)))
+    return sorted(items, key=lambda item: list_key(_item_title(item)))
 
 
 def index_is_sorted(index_html):
@@ -187,20 +201,33 @@ def _check_examples():
         raise SystemExit("nukta য় and precomposed য় must match")
     if bn_key("‘আমি") != bn_key("আমি"):
         raise SystemExit("a leading quote must not change the key")
+    if not list_key("খাই খাই") < list_key("Apple"):
+        raise SystemExit("a Bengali title must come before an English title")
+    if not list_key("apple") < list_key("Banana"):
+        raise SystemExit("English titles must be case-insensitive A–Z")
+    if list_key("Apple")[1] != list_key("apple")[1]:
+        raise SystemExit("English case must not change the letter order")
 
 
 def main(argv):
     _check_examples()
     root = pathlib.Path(__file__).resolve().parents[1]
-    path = root / "src" / "songs" / "index.html"
     if len(argv) > 1:
-        path = pathlib.Path(argv[1])
-    html = path.read_text(encoding="utf-8")
-    if index_is_sorted(html):
-        print("%s is in Bengali dictionary order" % path)
-        return 0
-    print("%s is not in Bengali dictionary order" % path, file=sys.stderr)
-    return 1
+        paths = [pathlib.Path(argv[1])]
+    else:
+        paths = [
+            root / "src" / "songs" / "index.html",
+            root / "src" / "poems" / "index.html",
+        ]
+    failed = False
+    for path in paths:
+        html = path.read_text(encoding="utf-8")
+        if index_is_sorted(html):
+            print("%s is in order" % path)
+        else:
+            print("%s is not in order" % path, file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
